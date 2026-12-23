@@ -1,6 +1,7 @@
 mod config;
 mod daemon;
 mod db;
+mod dialog;
 mod frame;
 mod help;
 mod links;

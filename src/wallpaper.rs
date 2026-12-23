@@ -5,6 +5,7 @@ use std::time::SystemTime;
 
 use crate::config::{self, Config, SERVICE_NAMES};
 use crate::db;
+use crate::dialog::{self, DialogButton, DialogRequest};
 use crate::frame;
 use crate::metadata::WallpaperMetadata;
 
@@ -54,9 +55,7 @@ pub fn dismiss_wallpaper(path: &Path, cfg: &Config) -> Result<()> {
 pub fn pick_random(cfg: &Config) -> Result<PathBuf> {
     let images = available_images(cfg);
     if images.is_empty() {
-        bail!(
-            "No wallpapers available. Add a folder or search terms, then run `cwps init`."
-        );
+        bail!("No wallpapers available. Add a folder or search terms, then run `cwps init`.");
     }
     let index = (SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
@@ -154,13 +153,96 @@ fn file_meets_frame(path: &Path, cfg: &Config) -> bool {
     }
 }
 
-pub fn show_info(path: &Path, cfg: &Config) -> Result<()> {
+pub enum InfoAction {
+    None,
+    Delete,
+    BlockPhotographer(String),
+}
+
+pub fn show_info_dialog(path: &Path, cfg: &Config) -> Result<InfoAction> {
     let record = db::find_by_path(path).ok().flatten();
-    let message = info_text(path, record.as_ref(), config::path_is_in_folder(path, cfg))?;
-    announce("Wallpaper", &message)
+    let photographer = record
+        .as_ref()
+        .and_then(|record| record.photographer.clone())
+        .filter(|name| !name.trim().is_empty());
+    let local_file = config::path_is_in_folder(path, cfg);
+    let message = info_text(path, record.as_ref(), local_file)?;
+    let base_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let dismiss_label = if local_file {
+        "Hide wallpaper"
+    } else {
+        "Delete wallpaper"
+    };
+    let mut actions = if local_file {
+        format!("{base_name}\n\nHide wallpaper: leave the file on disk and skip it in rotation.")
+    } else {
+        format!("{base_name}\n\nDelete wallpaper: remove it and never download it again.")
+    };
+    let mut buttons = vec![DialogButton {
+        id: "delete".to_owned(),
+        label: dismiss_label.to_owned(),
+        role: "destructive".to_owned(),
+    }];
+    if let Some(name) = &photographer {
+        actions.push_str(&format!(
+            "\nBlock photographer: hide all work by {name}. Undo it from the tray menu or with `cwps unblock`."
+        ));
+        buttons.push(DialogButton {
+            id: "block".to_owned(),
+            label: "Block photographer".to_owned(),
+            role: "normal".to_owned(),
+        });
+    }
+    let request = DialogRequest {
+        title: "Wallpaper Info".to_owned(),
+        body: message.clone(),
+        close_label: "Close".to_owned(),
+        more_label: "More actions…".to_owned(),
+        actions_title: "Wallpaper Actions".to_owned(),
+        actions_body: actions,
+        cancel_label: "Cancel".to_owned(),
+        buttons,
+    };
+    let choice = match dialog::show(&request) {
+        Ok(choice) => choice,
+        Err(error) => {
+            eprintln!("Wallpaper dialog failed: {error}");
+            announce("Wallpaper", &message)?;
+            return Ok(InfoAction::None);
+        }
+    };
+    Ok(match choice.as_str() {
+        "delete" => InfoAction::Delete,
+        "block" => photographer
+            .map(InfoAction::BlockPhotographer)
+            .unwrap_or(InfoAction::None),
+        _ => InfoAction::None,
+    })
 }
 
 pub fn show_terms(terms: &[String]) -> Result<()> {
+    let message = terms_text(terms);
+    let request = DialogRequest {
+        title: "Search Terms & Blocked Photographers".to_owned(),
+        body: message.clone(),
+        close_label: "Close".to_owned(),
+        more_label: String::new(),
+        actions_title: String::new(),
+        actions_body: String::new(),
+        cancel_label: String::new(),
+        buttons: Vec::new(),
+    };
+    if let Err(error) = dialog::show(&request) {
+        eprintln!("Wallpaper dialog failed: {error}");
+        announce("Search Terms & Blocked Photographers", &message)?;
+    }
+    Ok(())
+}
+
+fn terms_text(terms: &[String]) -> String {
     let blocked = db::blocked_photographers().unwrap_or_default();
     let mut lines = vec!["Search terms".to_owned()];
     if terms.is_empty() {
@@ -174,10 +256,8 @@ pub fn show_terms(terms: &[String]) -> Result<()> {
     }
     lines.extend(blocked.iter().map(|name| format!("  {name}")));
     lines.push(String::new());
-    lines.push(
-        "Unblock from the tray menu or with `cwps unblock <name>`.".to_owned(),
-    );
-    announce("Search Terms & Blocked Photographers", &lines.join("\n"))
+    lines.push("Unblock from the tray menu or with `cwps unblock <name>`.".to_owned());
+    lines.join("\n")
 }
 
 fn announce(title: &str, message: &str) -> Result<()> {

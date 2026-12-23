@@ -46,7 +46,7 @@ fn info_item(text: &str) -> MenuItem<WallpaperTray> {
 
 impl Tray for WallpaperTray {
     fn activate(&mut self, _x: i32, _y: i32) {
-        let _ = self.tx.send(Event::Next);
+        let _ = self.tx.send(Event::Info);
     }
 
     fn id(&self) -> String {

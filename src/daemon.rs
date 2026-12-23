@@ -107,12 +107,38 @@ pub async fn run() -> Result<()> {
                                 eprintln!("No current wallpaper to show info for.");
                                 continue;
                             };
-                            if let Err(error) = wallpaper::show_info(&path, &cfg) {
-                                eprintln!("Failed to show wallpaper info: {error}");
+                            let action = tokio::task::block_in_place(|| {
+                                wallpaper::show_info_dialog(&path, &cfg)
+                            });
+                            match action {
+                                Ok(wallpaper::InfoAction::None) => {}
+                                Ok(wallpaper::InfoAction::Delete) => {
+                                    if let Err(error) = wallpaper::dismiss_wallpaper(&path, &cfg) {
+                                        eprintln!("Failed to dismiss wallpaper: {error}");
+                                    }
+                                    current_wallpaper = None;
+                                    break;
+                                }
+                                Ok(wallpaper::InfoAction::BlockPhotographer(name)) => {
+                                    match db::block_photographer(&name, &preserve_roots(&cfg)) {
+                                        Ok(removed) => println!(
+                                            "Blocked photographer {name}; removed {removed} cached wallpaper(s)."
+                                        ),
+                                        Err(error) => {
+                                            eprintln!("Failed to block photographer {name}: {error}")
+                                        }
+                                    }
+                                    current_wallpaper = None;
+                                    break;
+                                }
+                                Err(error) => eprintln!("Failed to show wallpaper info: {error}"),
                             }
                         }
                         tray::Event::ShowTerms => {
-                            if let Err(error) = wallpaper::show_terms(&cfg.terms) {
+                            let terms = cfg.terms.clone();
+                            if let Err(error) =
+                                tokio::task::block_in_place(|| wallpaper::show_terms(&terms))
+                            {
                                 eprintln!("Failed to show search terms: {error}");
                             }
                         }
