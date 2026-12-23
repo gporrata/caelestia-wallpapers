@@ -7,7 +7,7 @@ pub fn interactive_terms() -> Result<()> {
     let mut cfg = config::load()?;
 
     if cfg.terms.is_empty() {
-        println!("No search terms configured. Use `caelwlprs terms <term>` to add one.");
+        println!("No search terms configured. Use `cwps terms <term>` to add one.");
         return Ok(());
     }
 

@@ -1,4 +1,4 @@
-BIN := target/release/caelwlprs
+BIN := target/release/cwps
 CARGO_BINDIR := $(HOME)/.cargo/bin
 LOCAL_BINDIR := $(HOME)/.local/bin
 
@@ -31,7 +31,7 @@ install: build
 	else \
 	  install -d "$$dest$$dir"; \
 	fi; \
-	install -m 755 '$(BIN)' "$$dest$$dir/caelwlprs"
+	install -m 755 '$(BIN)' "$$dest$$dir/cwps"
 
 uninstall:
 	dest='$(DESTDIR)'; \
@@ -43,4 +43,4 @@ uninstall:
 	    dir='$(LOCAL_BINDIR)'; \
 	  fi; \
 	fi; \
-	rm -f "$$dest$$dir/caelwlprs"
+	rm -f "$$dest$$dir/cwps"

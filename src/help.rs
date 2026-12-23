@@ -30,7 +30,7 @@ fn print_page(page: &HelpPage) {
 
 fn main_page() -> HelpPage {
     HelpPage {
-        usage: &["caelwlprs <command> [<args>]"],
+        usage: &["cwps <command> [<args>]"],
         description: MAIN_DESCRIPTION,
         options: HELP_OPTS,
         commands: MAIN_COMMANDS,
@@ -117,107 +117,107 @@ const MAIN_COMMANDS: &[CommandRow] = &[
 const MAIN_EXAMPLES: &[Example] = &[
     Example {
         sentence: "Point the switch command at Caelestia.",
-        command: "caelwlprs command caelestia wallpaper --file {path}",
+        command: "cwps command caelestia wallpaper --file {path}",
     },
     Example {
         sentence: "Add a search term and a local folder.",
-        command: "caelwlprs terms mountains",
+        command: "cwps terms mountains",
     },
     Example {
         sentence: "Include an existing folder without copying its files.",
-        command: "caelwlprs folder ~/Pictures/Trips",
+        command: "cwps folder ~/Pictures/Trips",
     },
 ];
 
 fn command_page(name: &str) -> Option<HelpPage> {
     let page = match name {
         "block" => page(
-            &["caelwlprs block <name>"],
+            &["cwps block <name>"],
             "Block a photographer so later downloads skip their work, and remove that photographer's cached files. Files inside a configured folder stay on disk.",
             "",
         ),
         "blocked" => page(
-            &["caelwlprs blocked"],
+            &["cwps blocked"],
             "List blocked photographers and the number of wallpapers in each history status.",
             "",
         ),
         "command" => page(
-            &["caelwlprs command [<template>]"],
+            &["cwps command [<template>]"],
             "Print the shell command that switches the wallpaper, or replace it. {path} marks where the labelled image path is substituted, and it is inserted already quoted for the shell.",
             "{path} is replaced with a shell-quoted image path. Leave {path} out to append the path as the last argument. The default command is caelestia wallpaper --file {path}.",
         ),
         "daemon" => page(
-            &["caelwlprs daemon"],
+            &["cwps daemon"],
             "Run the rotation loop, download when the pool is empty, and show the tray menu in the Caelestia bar. The systemd user service starts this command.",
             "",
         ),
         "folder" => page(
-            &["caelwlprs folder [<path>]"],
+            &["cwps folder [<path>]"],
             "List configured image folders, or add a folder when a path is given. Images stay where they are and are scanned recursively.",
             "Hiding one of these images from the tray skips it during rotation and does not delete the file.",
         ),
         "init" => page(
-            &["caelwlprs init"],
+            &["cwps init"],
             "Download one new landscape image per search term from each provider that has an API key. Wallhaven runs without a key.",
             "",
         ),
         "key" => page(
-            &["caelwlprs key [<provider> [<key>]]"],
+            &["cwps key [<provider> [<key>]]"],
             "List whether each provider has an API key, save a key, or clear a key when the key argument is omitted. The provider is unsplash, pexels, pixabay, or wallhaven.",
             "Wallhaven can search safe-for-work 16:9 images without a key. A saved key is not printed back.",
         ),
         "next" => page(
-            &["caelwlprs next"],
+            &["cwps next"],
             "Choose another wallpaper that meets the landscape frame and switch to it immediately.",
             "",
         ),
         "path" => page(
-            &["caelwlprs path"],
+            &["cwps path"],
             "Print the config file, provider directories, database, labelled-image cache, picture links, and the current switch command.",
             "",
         ),
         "restart" => page(
-            &["caelwlprs restart"],
+            &["cwps restart"],
             "Install the systemd user service when it is missing, then restart it.",
             "",
         ),
         "start" => page(
-            &["caelwlprs start"],
+            &["cwps start"],
             "Install the systemd user service when it is missing, enable it, and start it.",
             "",
         ),
         "status" => page(
-            &["caelwlprs status"],
+            &["cwps status"],
             "Show the systemd user status for the wallpaper service.",
             "",
         ),
         "stop" => page(
-            &["caelwlprs stop"],
+            &["cwps stop"],
             "Stop the systemd user service. The unit file stays installed.",
             "",
         ),
         "terms" => page(
-            &["caelwlprs terms [<term>...]"],
+            &["cwps terms [<term>...]"],
             "Add one or more search terms used by every provider. With no terms, open an interactive list.",
             "In the interactive list, the up and down arrows move, Del removes the selected term, and Esc saves.",
         ),
         "unblock" => page(
-            &["caelwlprs unblock <name>"],
+            &["cwps unblock <name>"],
             "Unblock a photographer. Individually deleted wallpapers stay deleted.",
             "",
         ),
         "unfolder" => page(
-            &["caelwlprs unfolder <path>"],
+            &["cwps unfolder <path>"],
             "Remove a folder from rotation. The directory and its images stay on disk.",
             "",
         ),
         "uninstall" => page(
-            &["caelwlprs uninstall"],
+            &["cwps uninstall"],
             "Stop and disable the systemd user service, then remove its unit file.",
             "",
         ),
         "update" => page(
-            &["caelwlprs update <frequency>"],
+            &["cwps update <frequency>"],
             "Set how often the daemon switches wallpapers. The frequency is a humantime value such as 30m, 1h, or 2h30m.",
             "",
         ),
@@ -248,7 +248,7 @@ mod tests {
     #[test]
     fn main_help_has_the_required_sections_and_the_switch_command() {
         let text = manual::render(&main_page(), 80, false);
-        assert!(text.starts_with("Usage: caelwlprs <command> [<args>]\n"));
+        assert!(text.starts_with("Usage: cwps <command> [<args>]\n"));
         assert!(text.contains("\n\nOptions:\n"));
         assert!(text.contains("\n\nCommands:\n"));
         assert!(text.contains("\n\nExamples:\n"));

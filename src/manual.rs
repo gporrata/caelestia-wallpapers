@@ -47,7 +47,7 @@ const RESET: &str = "\x1b[00m";
 const COMMANDS: &[&str] = &[
     "block",
     "blocked",
-    "caelwlprs",
+    "cwps",
     "command",
     "daemon",
     "folder",
@@ -441,10 +441,10 @@ mod tests {
         };
         const EXAMPLE: Example = Example {
             sentence: "Run it with a long argument list.",
-            command: "caelwlprs command caelestia wallpaper --file {path} --extra one --extra two",
+            command: "cwps command caelestia wallpaper --file {path} --extra one --extra two",
         };
         let page = HelpPage {
-            usage: &["caelwlprs <command> [<args>]"],
+            usage: &["cwps <command> [<args>]"],
             description: "Rotate landscape wallpapers.",
             options: &[OPTION],
             commands: &[COMMAND],

@@ -151,7 +151,7 @@ fn usage(command: &str) -> ! {
 }
 
 fn unknown_command(command: &str) -> ! {
-    eprintln!("caelwlprs: unknown command {command}");
+    eprintln!("cwps: unknown command {command}");
     help::print_main();
     std::process::exit(1);
 }
@@ -159,7 +159,7 @@ fn unknown_command(command: &str) -> ! {
 async fn run_init() -> Result<()> {
     let cfg = config::load()?;
     if cfg.terms.is_empty() {
-        bail!("No search terms configured. Add one with `caelwlprs terms <term>`.");
+        bail!("No search terms configured. Add one with `cwps terms <term>`.");
     }
     links::refresh_picture_links(&cfg)?;
     let client = reqwest::Client::new();

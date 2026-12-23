@@ -55,7 +55,7 @@ pub fn pick_random(cfg: &Config) -> Result<PathBuf> {
     let images = available_images(cfg);
     if images.is_empty() {
         bail!(
-            "No wallpapers available. Add a folder or search terms, then run `caelwlprs init`."
+            "No wallpapers available. Add a folder or search terms, then run `cwps init`."
         );
     }
     let index = (SystemTime::now()
@@ -175,14 +175,14 @@ pub fn show_terms(terms: &[String]) -> Result<()> {
     lines.extend(blocked.iter().map(|name| format!("  {name}")));
     lines.push(String::new());
     lines.push(
-        "Unblock from the tray menu or with `caelwlprs unblock <name>`.".to_owned(),
+        "Unblock from the tray menu or with `cwps unblock <name>`.".to_owned(),
     );
     announce("Search Terms & Blocked Photographers", &lines.join("\n"))
 }
 
 fn announce(title: &str, message: &str) -> Result<()> {
     match Command::new("notify-send")
-        .args(["--app-name=caelwlprs", title, message])
+        .args(["--app-name=cwps", title, message])
         .status()
     {
         Ok(status) if status.success() => Ok(()),

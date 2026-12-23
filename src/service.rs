@@ -26,7 +26,7 @@ fn unit_contents() -> Result<String> {
     let bin = binary_path()?;
     Ok(format!(
         "[Unit]\n\
-         Description=caelwlprs rotating wallpaper daemon\n\
+         Description=cwps rotating wallpaper daemon\n\
          After=graphical-session.target\n\
          \n\
          [Service]\n\
