@@ -199,7 +199,7 @@ fn command_page(name: &str) -> Option<HelpPage> {
         "terms" => page(
             &["cwps terms [<term>...]"],
             "Add one or more search terms used by every provider. With no terms, open an interactive list.",
-            "In the interactive list, the up and down arrows move, Del removes the selected term, and Esc saves.",
+            "In the interactive list, the up and down arrows move, Del removes the selected term, and Esc saves. Removing a term deletes the wallpapers downloaded for that term. A wallpaper deleted on its own stays deleted.",
         ),
         "unblock" => page(
             &["cwps unblock <name>"],

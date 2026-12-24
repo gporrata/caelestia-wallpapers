@@ -187,6 +187,48 @@ pub fn hidden_paths() -> Result<HashSet<PathBuf>> {
     Ok(paths.into_iter().map(PathBuf::from).collect())
 }
 
+pub fn remove_term_pictures(term: &str) -> Result<usize> {
+    let term = term.trim();
+    if term.is_empty() {
+        return Ok(0);
+    }
+    let conn = open()?;
+    let mut stmt = conn.prepare(
+        "SELECT provider, provider_id, local_path, status
+         FROM wallpapers
+         WHERE search_term = ?1",
+    )?;
+    let rows = stmt
+        .query_map(params![term], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    let mut removed = 0;
+    for (provider, provider_id, local_path, status) in rows {
+        if status != STATUS_DOWNLOADED && status != STATUS_UNDERSIZED {
+            continue;
+        }
+        if status == STATUS_DOWNLOADED
+            && let Some(stored) = local_path.as_deref()
+            && remove_file_if_exists(Path::new(stored))?
+        {
+            removed += 1;
+        }
+        conn.execute(
+            "DELETE FROM wallpapers
+             WHERE provider = ?1 AND provider_id = ?2 AND search_term = ?3 AND status = ?4",
+            params![provider, provider_id, term, status],
+        )?;
+    }
+    Ok(removed)
+}
+
 pub fn delete_cached_wallpaper(path: &Path) -> Result<bool> {
     let conn = open()?;
     let changed = conn.execute(
@@ -327,6 +369,23 @@ fn remove_file_if_exists(path: &Path) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Mutex, MutexGuard};
+
+    fn lock_data_home(name: &str) -> (MutexGuard<'static, ()>, PathBuf) {
+        static LOCK: Mutex<()> = Mutex::new(());
+        let guard = LOCK.lock().expect("db test lock");
+        let root = std::env::temp_dir().join(format!(
+            "caelestia-wallpapers-db-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        unsafe {
+            std::env::set_var("XDG_DATA_HOME", root.join("data"));
+            std::env::set_var("XDG_CONFIG_HOME", root.join("config"));
+        }
+        (guard, root)
+    }
 
     fn sample(id: &str, photographer: Option<&str>) -> WallpaperMetadata {
         WallpaperMetadata {
@@ -354,14 +413,7 @@ mod tests {
 
     #[test]
     fn hide_keeps_a_local_file_and_delete_removes_a_cached_file() {
-        let root =
-            std::env::temp_dir().join(format!("caelestia-wallpapers-db-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        unsafe {
-            std::env::set_var("XDG_DATA_HOME", root.join("data"));
-            std::env::set_var("XDG_CONFIG_HOME", root.join("config"));
-        }
+        let (_guard, root) = lock_data_home("hide");
 
         let cached = root.join("cache.jpg");
         std::fs::write(&cached, b"img").unwrap();
@@ -388,6 +440,40 @@ mod tests {
         );
         assert!(kept.exists());
         assert!(blocked_photographer_keys().unwrap().contains("jane doe"));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn remove_term_deletes_its_pictures_and_leaves_other_terms() {
+        let (_guard, root) = lock_data_home("term");
+
+        let mountains = root.join("mountains.jpg");
+        let lakes = root.join("lakes.jpg");
+        let deleted = root.join("deleted.jpg");
+        std::fs::write(&mountains, b"img").unwrap();
+        std::fs::write(&lakes, b"img").unwrap();
+        std::fs::write(&deleted, b"img").unwrap();
+
+        record_download(&sample("mountain-photo", None), &mountains).unwrap();
+        let mut lakes_metadata = sample("lake-photo", None);
+        lakes_metadata.search_term = "lakes".to_owned();
+        record_download(&lakes_metadata, &lakes).unwrap();
+        record_download(&sample("deleted-photo", None), &deleted).unwrap();
+        delete_cached_wallpaper(&deleted).unwrap();
+        record_undersized(&sample("tiny-photo", None)).unwrap();
+
+        assert_eq!(remove_term_pictures("mountains").unwrap(), 1);
+        assert!(!mountains.exists());
+        assert!(lakes.exists());
+        assert!(!deleted.exists());
+        let skipped = skip_ids("pexels").unwrap();
+        assert!(!skipped.contains("mountain-photo"));
+        assert!(skipped.contains("lake-photo"));
+        assert!(skipped.contains("deleted-photo"));
+        assert!(!skipped.contains("tiny-photo"));
+        assert_eq!(remove_term_pictures("lakes").unwrap(), 1);
+        assert!(!lakes.exists());
 
         let _ = std::fs::remove_dir_all(&root);
     }
