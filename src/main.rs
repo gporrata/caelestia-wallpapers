@@ -10,6 +10,7 @@ mod metadata;
 mod overlay;
 mod providers;
 mod service;
+mod shell;
 mod terms;
 mod tray;
 mod wallpaper;

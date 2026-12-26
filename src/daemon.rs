@@ -31,6 +31,11 @@ fn preserve_roots(cfg: &Config) -> Vec<PathBuf> {
 }
 
 pub async fn run() -> Result<()> {
+    match crate::shell::enable_tray_popout() {
+        Ok(true) => println!("Enabled the Caelestia tray menu popout."),
+        Ok(false) => {}
+        Err(error) => eprintln!("Failed to enable the Caelestia tray menu: {error}"),
+    }
     let client = Client::new();
     let (tx, mut rx) = mpsc::unbounded_channel::<tray::Event>();
     let tray = tray::spawn(tx);
