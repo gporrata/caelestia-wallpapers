@@ -44,6 +44,13 @@ pub async fn run() -> Result<()> {
 
     loop {
         let cfg = config::load()?;
+        match db::remove_unwanted_term_pictures(&cfg.terms) {
+            Ok(0) => {}
+            Ok(removed) => println!(
+                "Removed {removed} wallpaper(s) from search terms that are no longer configured."
+            ),
+            Err(error) => eprintln!("Failed to remove wallpapers for old search terms: {error}"),
+        }
         if let Err(error) = crate::links::refresh_picture_links(&cfg) {
             eprintln!("Failed to refresh picture links: {error}");
         }

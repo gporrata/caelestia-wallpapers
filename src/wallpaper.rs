@@ -25,6 +25,16 @@ fn shell_quote(value: &str) -> String {
 }
 
 pub fn set_wallpaper(path: &Path, cfg: &Config) -> Result<()> {
+    let term = db::search_term_for_path(path)?;
+    if term
+        .as_deref()
+        .is_some_and(|term| !db::term_is_wanted(term, &cfg.terms))
+    {
+        bail!(
+            "skipped wallpaper from a search term that is no longer configured: {}",
+            path.display()
+        );
+    }
     let shown = crate::overlay::render_labelled(path).unwrap_or_else(|error| {
         eprintln!("Failed to label wallpaper: {error}");
         path.to_path_buf()
@@ -74,15 +84,27 @@ fn available_images(cfg: &Config) -> Vec<PathBuf> {
         eprintln!("Failed to read wallpaper database: {error}");
         Default::default()
     });
+    let terms = db::search_terms_by_path().unwrap_or_else(|error| {
+        eprintln!("Failed to read wallpaper search terms: {error}");
+        Default::default()
+    });
     let mut images = Vec::new();
     for name in SERVICE_NAMES {
         let Ok(dir) = config::service_dir(name) else {
             continue;
         };
-        collect_images(&dir, false, true, &hidden, cfg, &mut images);
+        collect_images(&dir, false, true, &hidden, &terms, cfg, &mut images);
     }
     for folder in &cfg.folders {
-        collect_images(Path::new(folder), true, false, &hidden, cfg, &mut images);
+        collect_images(
+            Path::new(folder),
+            true,
+            false,
+            &hidden,
+            &terms,
+            cfg,
+            &mut images,
+        );
     }
     images
 }
@@ -92,6 +114,7 @@ fn collect_images(
     recursive: bool,
     remove_hidden: bool,
     hidden: &std::collections::HashSet<PathBuf>,
+    terms: &std::collections::HashMap<PathBuf, String>,
     cfg: &Config,
     images: &mut Vec<PathBuf>,
 ) {
@@ -112,7 +135,7 @@ fn collect_images(
                     .file_name()
                     .is_some_and(|name| name.to_string_lossy().starts_with('.'))
             {
-                collect_images(&path, true, remove_hidden, hidden, cfg, images);
+                collect_images(&path, true, remove_hidden, hidden, terms, cfg, images);
             }
             continue;
         }
@@ -123,6 +146,12 @@ fn collect_images(
             if remove_hidden {
                 let _ = std::fs::remove_file(&path);
             }
+            continue;
+        }
+        if terms
+            .get(&path)
+            .is_some_and(|term| !db::term_is_wanted(term, &cfg.terms))
+        {
             continue;
         }
         if file_meets_frame(&path, cfg) {

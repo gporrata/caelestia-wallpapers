@@ -5,7 +5,7 @@ const HELP_OPTS: &[Opt] = &[HELP_OPT];
 
 const MAIN_DESCRIPTION: &str = "Rotate landscape wallpapers on this Hyprland session and show the current file from the Caelestia bar tray. Photos are downloaded from Unsplash, Pexels, Pixabay, and Wallhaven. Configured folders are included in place.";
 
-const MAIN_NOTES: &str = "The wallpaper command is a shell command. {path} is replaced with a shell-quoted path of the labelled 16:9 JPEG. When {path} is absent, that path is appended. The default command is caelestia wallpaper --file {path}. Settings live in ~/.config/caelestia-wallpapers/config.json. Provider images are stored beside that file, history is in ~/.local/share/caelestia-wallpapers/caelestia-wallpapers.db, and the labelled copy is in ~/.cache/caelestia-wallpapers/. The daemon installs a systemd user service. Its tray icon uses the status notifier host in the Caelestia bar. When the daemon starts, it sets bar.popouts.tray to true in ~/.config/caelestia/shell.json so the bar shows tray menus on hover. Clicking the icon opens a wallpaper info window. More actions hides a folder file, deletes a downloaded file, or blocks the photographer, and then shows another wallpaper. Deleting a downloaded wallpaper removes the file and skips that download later. Hiding a file from a configured folder leaves the file on disk. A shown image must be at least 1920 by 1080 and at least 1.5 times as wide as it is tall, which keeps 3:2 and wider. Wallhaven searches 16:9 at that minimum size. Symlinks for the provider caches and configured folders are placed in ~/Pictures/Wallpapers so the Caelestia launcher can browse them.";
+const MAIN_NOTES: &str = "The wallpaper command is a shell command. {path} is replaced with a shell-quoted path of the labelled 16:9 JPEG. When {path} is absent, that path is appended. The default command is caelestia wallpaper --file {path}. Settings live in ~/.config/caelestia-wallpapers/config.json. Provider images are stored beside that file, history is in ~/.local/share/caelestia-wallpapers/caelestia-wallpapers.db, and the labelled copy is in ~/.cache/caelestia-wallpapers/. The daemon installs a systemd user service. Its tray icon uses the status notifier host in the Caelestia bar. When the daemon starts, it sets bar.popouts.tray to true in ~/.config/caelestia/shell.json so the bar shows tray menus on hover. It also removes downloaded wallpapers whose search term is no longer configured, and it does not set one of those files as the wallpaper. Clicking the icon opens a wallpaper info window. More actions hides a folder file, deletes a downloaded file, or blocks the photographer, and then shows another wallpaper. Deleting a downloaded wallpaper removes the file and skips that download later. Hiding a file from a configured folder leaves the file on disk. A shown image must be at least 1920 by 1080 and at least 1.5 times as wide as it is tall, which keeps 3:2 and wider. Wallhaven searches 16:9 at that minimum size. Symlinks for the provider caches and configured folders are placed in ~/Pictures/Wallpapers so the Caelestia launcher can browse them.";
 
 pub fn print_main() {
     print_page(&main_page());
@@ -149,7 +149,7 @@ fn command_page(name: &str) -> Option<HelpPage> {
         "daemon" => page(
             &["cwps daemon"],
             "Run the rotation loop, download when the pool is empty, and show the tray menu in the Caelestia bar. The systemd user service starts this command.",
-            "On start, the daemon sets bar.popouts.tray to true in ~/.config/caelestia/shell.json so the bar can open tray menus on hover.",
+            "On start, the daemon sets bar.popouts.tray to true in ~/.config/caelestia/shell.json so the bar can open tray menus on hover. It removes downloaded wallpapers whose search term is no longer configured, and it does not set one of those files as the wallpaper.",
         ),
         "folder" => page(
             &["cwps folder [<path>]"],
@@ -199,7 +199,7 @@ fn command_page(name: &str) -> Option<HelpPage> {
         "terms" => page(
             &["cwps terms [<term>...]"],
             "Add one or more search terms used by every provider. With no terms, open an interactive list.",
-            "In the interactive list, the up and down arrows move, Del removes the selected term, and Esc saves. Removing a term deletes the wallpapers downloaded for that term. A wallpaper deleted on its own stays deleted.",
+            "In the interactive list, the up and down arrows move, Del removes the selected term, and Esc saves. Removing a term deletes the wallpapers downloaded for that term and takes those files out of rotation. A wallpaper deleted on its own stays deleted. The daemon also skips a file whose search term is no longer configured.",
         ),
         "unblock" => page(
             &["cwps unblock <name>"],

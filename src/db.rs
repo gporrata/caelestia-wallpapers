@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::metadata::WallpaperMetadata;
@@ -193,24 +193,98 @@ pub fn remove_term_pictures(term: &str) -> Result<usize> {
         return Ok(0);
     }
     let conn = open()?;
+    let rows = wallpaper_rows(&conn, "WHERE search_term = ?1", params![term])?;
+    delete_term_files(&conn, &rows)
+}
+
+pub fn remove_unwanted_term_pictures(wanted_terms: &[String]) -> Result<usize> {
+    let wanted = wanted_terms
+        .iter()
+        .map(|term| term.trim())
+        .filter(|term| !term.is_empty())
+        .collect::<Vec<_>>();
+    let conn = open()?;
+    let rows = if wanted.is_empty() {
+        wallpaper_rows(
+            &conn,
+            "WHERE search_term != ''",
+            rusqlite::params_from_iter(std::iter::empty::<&str>()),
+        )?
+    } else {
+        let placeholders = (1..=wanted.len())
+            .map(|index| format!("?{index}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let filter = format!("WHERE search_term != '' AND search_term NOT IN ({placeholders})");
+        wallpaper_rows(&conn, &filter, rusqlite::params_from_iter(wanted))?
+    };
+    delete_term_files(&conn, &rows)
+}
+
+pub fn search_terms_by_path() -> Result<HashMap<PathBuf, String>> {
+    let conn = open()?;
     let mut stmt = conn.prepare(
-        "SELECT provider, provider_id, local_path, status
-         FROM wallpapers
-         WHERE search_term = ?1",
+        "SELECT local_path, search_term FROM wallpapers
+         WHERE local_path IS NOT NULL",
     )?;
     let rows = stmt
-        .query_map(params![term], |row| {
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows
+        .into_iter()
+        .map(|(path, term)| (PathBuf::from(path), term))
+        .collect())
+}
+
+pub fn search_term_for_path(path: &Path) -> Result<Option<String>> {
+    let conn = open()?;
+    conn.query_row(
+        "SELECT search_term FROM wallpapers WHERE local_path = ?1",
+        params![path_str(path)],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(Into::into)
+}
+
+pub fn term_is_wanted(term: &str, wanted_terms: &[String]) -> bool {
+    let term = term.trim();
+    term.is_empty() || wanted_terms.iter().any(|wanted| wanted.trim() == term)
+}
+
+fn wallpaper_rows(
+    conn: &Connection,
+    filter: &str,
+    values: impl rusqlite::Params,
+) -> Result<Vec<(String, String, String, Option<String>, String)>> {
+    let sql = format!(
+        "SELECT provider, provider_id, search_term, local_path, status
+         FROM wallpapers
+         {filter}"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt
+        .query_map(values, |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
-                row.get::<_, Option<String>>(2)?,
-                row.get::<_, String>(3)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, String>(4)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
 
+fn delete_term_files(
+    conn: &Connection,
+    rows: &[(String, String, String, Option<String>, String)],
+) -> Result<usize> {
     let mut removed = 0;
-    for (provider, provider_id, local_path, status) in rows {
+    for (provider, provider_id, term, local_path, status) in rows {
         if status != STATUS_DOWNLOADED && status != STATUS_UNDERSIZED {
             continue;
         }
@@ -474,6 +548,46 @@ mod tests {
         assert!(!skipped.contains("tiny-photo"));
         assert_eq!(remove_term_pictures("lakes").unwrap(), 1);
         assert!(!lakes.exists());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn unwanted_terms_lose_their_files_and_a_removed_term_stays_banned() {
+        let (_guard, root) = lock_data_home("unwanted");
+
+        let linux = root.join("linux.jpg");
+        let mountains = root.join("mountains.jpg");
+        let removed = root.join("removed.jpg");
+        std::fs::write(&linux, b"img").unwrap();
+        std::fs::write(&mountains, b"img").unwrap();
+        std::fs::write(&removed, b"img").unwrap();
+
+        let mut linux_metadata = sample("linux-photo", None);
+        linux_metadata.search_term = "linux".to_owned();
+        record_download(&linux_metadata, &linux).unwrap();
+        record_download(&sample("mountain-photo", None), &mountains).unwrap();
+        let mut removed_metadata = sample("removed-photo", None);
+        removed_metadata.search_term = "linux".to_owned();
+        record_download(&removed_metadata, &removed).unwrap();
+        delete_cached_wallpaper(&removed).unwrap();
+
+        let wanted = vec!["mountains".to_owned()];
+        assert!(!term_is_wanted("linux", &wanted));
+        assert!(term_is_wanted("mountains", &wanted));
+        assert!(term_is_wanted("  ", &wanted));
+        assert_eq!(
+            search_term_for_path(&linux).unwrap().as_deref(),
+            Some("linux")
+        );
+        assert_eq!(remove_unwanted_term_pictures(&wanted).unwrap(), 1);
+        assert!(!linux.exists());
+        assert!(mountains.exists());
+        assert!(!removed.exists());
+        let skipped = skip_ids("pexels").unwrap();
+        assert!(!skipped.contains("linux-photo"));
+        assert!(skipped.contains("mountain-photo"));
+        assert!(skipped.contains("removed-photo"));
 
         let _ = std::fs::remove_dir_all(&root);
     }
