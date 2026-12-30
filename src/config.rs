@@ -3,7 +3,6 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 pub const SERVICE_NAMES: &[&str] = &["unsplash", "pexels", "pixabay", "wallhaven"];
-pub const DEFAULT_WALLPAPER_COMMAND: &str = "caelestia wallpaper --file {path}";
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Config {
@@ -13,8 +12,6 @@ pub struct Config {
     pub terms: Vec<String>,
     #[serde(default)]
     pub folders: Vec<String>,
-    #[serde(default = "default_wallpaper_command")]
-    pub wallpaper_command: String,
     #[serde(default = "default_min_aspect")]
     pub min_aspect: f32,
     #[serde(default = "default_min_width")]
@@ -35,10 +32,6 @@ pub struct Config {
 
 fn default_frequency() -> u64 {
     30 * 60
-}
-
-fn default_wallpaper_command() -> String {
-    DEFAULT_WALLPAPER_COMMAND.to_owned()
 }
 
 fn default_min_aspect() -> f32 {
@@ -63,7 +56,6 @@ impl Default for Config {
             frequency_secs: default_frequency(),
             terms: Vec::new(),
             folders: Vec::new(),
-            wallpaper_command: default_wallpaper_command(),
             min_aspect: default_min_aspect(),
             min_width: default_min_width(),
             min_height: default_min_height(),
@@ -77,11 +69,8 @@ impl Default for Config {
 }
 
 fn base_dir() -> Result<PathBuf> {
-    let dir = dirs::config_dir()
-        .context("could not resolve $HOME/.config")?
-        .join("caelestia-wallpapers");
-    std::fs::create_dir_all(&dir)?;
-    Ok(dir)
+    let parent = dirs::config_dir().context("could not resolve $HOME/.config")?;
+    crate::paths::app_dir(&parent)
 }
 
 pub fn config_path() -> Result<PathBuf> {

@@ -2,7 +2,8 @@ use anyhow::{Context, Result, bail};
 use std::path::PathBuf;
 use std::process::Command;
 
-const SERVICE_NAME: &str = "caelestia-wallpapers";
+const SERVICE_NAME: &str = "hypr-wallpaper";
+const LEGACY_SERVICE_NAME: &str = "caelestia-wallpapers";
 
 fn unit_dir() -> Result<PathBuf> {
     let dir = dirs::config_dir()
@@ -26,13 +27,14 @@ fn unit_contents() -> Result<String> {
     let bin = binary_path()?;
     Ok(format!(
         "[Unit]\n\
-         Description=cwps rotating wallpaper daemon\n\
+         Description=hyprwps rotating wallpaper daemon\n\
          After=graphical-session.target\n\
          \n\
          [Service]\n\
          ExecStart={bin} daemon\n\
          Restart=on-failure\n\
          RestartSec=30\n\
+         PassEnvironment=WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_RUNTIME_DIR DISPLAY\n\
          \n\
          [Install]\n\
          WantedBy=default.target\n"
@@ -47,7 +49,21 @@ fn systemctl(args: &[&str]) -> Result<std::process::Output> {
         .context("failed to run systemctl")
 }
 
+fn retire_legacy_service() -> Result<()> {
+    let path = unit_dir()?.join(format!("{LEGACY_SERVICE_NAME}.service"));
+    if !path.exists() {
+        return Ok(());
+    }
+    let _ = systemctl(&["stop", LEGACY_SERVICE_NAME]);
+    let _ = systemctl(&["disable", LEGACY_SERVICE_NAME]);
+    std::fs::remove_file(&path)?;
+    systemctl(&["daemon-reload"])?;
+    println!("Removed the caelestia-wallpapers user service.");
+    Ok(())
+}
+
 fn ensure_installed() -> Result<()> {
+    retire_legacy_service()?;
     let path = unit_path()?;
     if !path.exists() {
         std::fs::write(&path, unit_contents()?)?;

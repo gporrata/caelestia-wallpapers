@@ -47,8 +47,7 @@ const RESET: &str = "\x1b[00m";
 const COMMANDS: &[&str] = &[
     "block",
     "blocked",
-    "cwps",
-    "command",
+    "hyprwps",
     "daemon",
     "folder",
     "init",
@@ -56,6 +55,7 @@ const COMMANDS: &[&str] = &[
     "next",
     "path",
     "restart",
+    "run",
     "start",
     "status",
     "stop",
@@ -441,10 +441,10 @@ mod tests {
         };
         const EXAMPLE: Example = Example {
             sentence: "Run it with a long argument list.",
-            command: "cwps command caelestia wallpaper --file {path} --extra one --extra two",
+            command: "hyprwps folder ~/Pictures/Trips/landscapes --extra one --extra two",
         };
         let page = HelpPage {
-            usage: &["cwps <command> [<args>]"],
+            usage: &["hyprwps <command> [<args>]"],
             description: "Rotate landscape wallpapers.",
             options: &[OPTION],
             commands: &[COMMAND],

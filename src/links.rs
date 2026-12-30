@@ -13,11 +13,8 @@ pub fn picture_root() -> Result<PathBuf> {
 }
 
 fn state_path() -> Result<PathBuf> {
-    let dir = dirs::state_dir()
-        .context("could not resolve $HOME/.local/state")?
-        .join("caelestia-wallpapers");
-    fs::create_dir_all(&dir)?;
-    Ok(dir.join("picture-links.txt"))
+    let parent = dirs::state_dir().context("could not resolve $HOME/.local/state")?;
+    Ok(crate::paths::app_dir(&parent)?.join("picture-links.txt"))
 }
 
 pub fn refresh_picture_links(cfg: &Config) -> Result<()> {

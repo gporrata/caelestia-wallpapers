@@ -1,4 +1,4 @@
-BIN := target/release/cwps
+BIN := target/release/hyprwps
 CARGO_BINDIR := $(HOME)/.cargo/bin
 LOCAL_BINDIR := $(HOME)/.local/bin
 
@@ -31,7 +31,8 @@ install: build
 	else \
 	  install -d "$$dest$$dir"; \
 	fi; \
-	install -m 755 '$(BIN)' "$$dest$$dir/cwps"
+	install -m 755 '$(BIN)' "$$dest$$dir/hyprwps"; \
+	rm -f "$$dest$$dir/cwps"
 
 uninstall:
 	dest='$(DESTDIR)'; \
@@ -43,4 +44,4 @@ uninstall:
 	    dir='$(LOCAL_BINDIR)'; \
 	  fi; \
 	fi; \
-	rm -f "$$dest$$dir/cwps"
+	rm -f "$$dest$$dir/hyprwps" "$$dest$$dir/cwps"

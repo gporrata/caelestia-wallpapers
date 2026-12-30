@@ -10,11 +10,8 @@ use crate::frame;
 const FONT: &[u8] = include_bytes!("../assets/DejaVuSans.ttf");
 
 fn render_dir() -> Result<PathBuf> {
-    let dir = dirs::cache_dir()
-        .context("could not resolve $HOME/.cache")?
-        .join("caelestia-wallpapers");
-    std::fs::create_dir_all(&dir)?;
-    Ok(dir)
+    let parent = dirs::cache_dir().context("could not resolve $HOME/.cache")?;
+    crate::paths::app_dir(&parent)
 }
 
 pub fn render_labelled(source: &Path) -> Result<PathBuf> {

@@ -71,7 +71,7 @@ impl Tray for WallpaperTray {
     }
 
     fn title(&self) -> String {
-        "cwps".into()
+        "hyprwps".into()
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {

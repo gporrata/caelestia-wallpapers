@@ -1,16 +1,17 @@
 mod config;
 mod daemon;
 mod db;
-mod dialog;
 mod frame;
 mod help;
+mod hyprpaper;
 mod links;
 mod manual;
+mod menu;
 mod metadata;
 mod overlay;
+mod paths;
 mod providers;
 mod service;
-mod shell;
 mod terms;
 mod tray;
 mod wallpaper;
@@ -59,6 +60,10 @@ async fn main() -> Result<()> {
             reject_extra(&command, &args);
             daemon::run().await?;
         }
+        "run" => {
+            reject_extra(&command, &args);
+            run_menu().await?;
+        }
         "init" => {
             reject_extra(&command, &args);
             run_init().await?;
@@ -88,13 +93,6 @@ async fn main() -> Result<()> {
             2 => set_key(&args[0], Some(args[1].clone()))?,
             _ => usage(&command),
         },
-        "command" => {
-            if args.is_empty() {
-                println!("{}", config::load()?.wallpaper_command);
-            } else {
-                set_command(&args.join(" "))?;
-            }
-        }
         "folder" => match args.len() {
             0 => print_folders()?,
             1 => add_folder(&args[0])?,
@@ -153,7 +151,7 @@ fn usage(command: &str) -> ! {
 }
 
 fn unknown_command(command: &str) -> ! {
-    eprintln!("cwps: unknown command {command}");
+    eprintln!("hyprwps: unknown command {command}");
     help::print_main();
     std::process::exit(1);
 }
@@ -161,7 +159,7 @@ fn unknown_command(command: &str) -> ! {
 async fn run_init() -> Result<()> {
     let cfg = config::load()?;
     if cfg.terms.is_empty() {
-        bail!("No search terms configured. Add one with `cwps terms <term>`.");
+        bail!("No search terms configured. Add one with `hyprwps terms <term>`.");
     }
     links::refresh_picture_links(&cfg)?;
     let client = reqwest::Client::new();
@@ -184,17 +182,19 @@ async fn run_next() -> Result<()> {
 }
 
 fn print_paths() -> Result<()> {
-    let cfg = config::load()?;
     println!("config: {}", config::config_path()?.display());
     for name in config::SERVICE_NAMES {
         println!("{name}: {}", config::service_dir(name)?.display());
     }
     println!("database: {}", db::db_path()?.display());
     if let Some(cache) = dirs::cache_dir() {
-        println!("cache: {}", cache.join("caelestia-wallpapers").display());
+        println!("cache: {}", cache.join(paths::APP_DIR).display());
     }
     println!("pictures: {}", links::picture_root()?.display());
-    println!("command: {}", cfg.wallpaper_command);
+    match wallpaper::current_wallpaper()? {
+        Some(path) => println!("current: {}", path.display()),
+        None => println!("current: (none)"),
+    }
     Ok(())
 }
 
@@ -256,16 +256,59 @@ fn set_key(provider: &str, key: Option<String>) -> Result<()> {
     Ok(())
 }
 
-fn set_command(template: &str) -> Result<()> {
-    let template = template.trim();
-    if template.is_empty() {
-        usage("command");
+async fn run_menu() -> Result<()> {
+    let items = wallpaper::control_menu_items()?;
+    let choice = menu::show("Wallpapers", items)?;
+    apply_menu_choice(&choice).await
+}
+
+async fn apply_menu_choice(choice: &str) -> Result<()> {
+    match choice {
+        "" | "close" | "cancel" | "back" => Ok(()),
+        "next" => run_next().await,
+        "dismiss" => {
+            dismiss_current()?;
+            run_next().await
+        }
+        "block" => {
+            block_current()?;
+            run_next().await
+        }
+        other => {
+            if let Some(name) = other.strip_prefix("unblock:") {
+                if db::unblock_photographer(name)? {
+                    println!("Unblocked photographer {name}.");
+                } else {
+                    println!("{name} was not blocked.");
+                }
+            }
+            Ok(())
+        }
     }
-    let mut cfg = config::load()?;
-    cfg.wallpaper_command = template.to_owned();
-    config::save(&cfg)?;
-    println!("Wallpaper command set.");
-    println!("{template}");
+}
+
+fn dismiss_current() -> Result<()> {
+    let cfg = config::load()?;
+    let Some(path) = wallpaper::current_wallpaper()? else {
+        println!("No current wallpaper.");
+        return Ok(());
+    };
+    wallpaper::dismiss_wallpaper(&path, &cfg)
+}
+
+fn block_current() -> Result<()> {
+    let cfg = config::load()?;
+    let Some(path) = wallpaper::current_wallpaper()? else {
+        println!("No current wallpaper.");
+        return Ok(());
+    };
+    let Some(name) = wallpaper::photographer_name(&path) else {
+        println!("Current wallpaper has no known photographer.");
+        return Ok(());
+    };
+    let roots = cfg.folders.iter().map(PathBuf::from).collect::<Vec<_>>();
+    let removed = db::block_photographer(&name, &roots)?;
+    println!("Blocked photographer {name}; removed {removed} cached wallpaper(s).");
     Ok(())
 }
 

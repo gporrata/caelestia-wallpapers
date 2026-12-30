@@ -1,11 +1,11 @@
 [package]
-name = "caelestia-wallpapers"
+name = "hypr-wallpaper"
 version = "0.1.0"
 edition = "2024"
 autobins = false
 
 [[bin]]
-name = "cwps"
+name = "hyprwps"
 path = "src/main.rs"
 
 [dependencies]

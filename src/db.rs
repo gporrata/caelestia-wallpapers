@@ -42,11 +42,9 @@ pub struct Record {
 }
 
 pub fn db_path() -> Result<PathBuf> {
-    let dir = dirs::data_dir()
-        .context("could not resolve $HOME/.local/share")?
-        .join("caelestia-wallpapers");
-    std::fs::create_dir_all(&dir)?;
-    Ok(dir.join("caelestia-wallpapers.db"))
+    let parent = dirs::data_dir().context("could not resolve $HOME/.local/share")?;
+    let directory = crate::paths::app_dir(&parent)?;
+    crate::paths::database_file(&directory)
 }
 
 pub fn open() -> Result<Connection> {
@@ -448,10 +446,8 @@ mod tests {
     fn lock_data_home(name: &str) -> (MutexGuard<'static, ()>, PathBuf) {
         static LOCK: Mutex<()> = Mutex::new(());
         let guard = LOCK.lock().expect("db test lock");
-        let root = std::env::temp_dir().join(format!(
-            "caelestia-wallpapers-db-{name}-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("hypr-wallpaper-db-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         unsafe {

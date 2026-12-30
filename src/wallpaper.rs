@@ -5,24 +5,11 @@ use std::time::SystemTime;
 
 use crate::config::{self, Config, SERVICE_NAMES};
 use crate::db;
-use crate::dialog::{self, DialogButton, DialogRequest};
 use crate::frame;
+use crate::menu;
 use crate::metadata::WallpaperMetadata;
 
 const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp"];
-
-pub fn expand_wallpaper_command(template: &str, path: &Path) -> String {
-    let quoted = shell_quote(&path.display().to_string());
-    if template.contains("{path}") {
-        template.replace("{path}", &quoted)
-    } else {
-        format!("{template} {quoted}")
-    }
-}
-
-fn shell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\\''"))
-}
 
 pub fn set_wallpaper(path: &Path, cfg: &Config) -> Result<()> {
     let term = db::search_term_for_path(path)?;
@@ -39,15 +26,8 @@ pub fn set_wallpaper(path: &Path, cfg: &Config) -> Result<()> {
         eprintln!("Failed to label wallpaper: {error}");
         path.to_path_buf()
     });
-    let script = expand_wallpaper_command(&cfg.wallpaper_command, &shown);
-    let status = Command::new("sh")
-        .arg("-c")
-        .arg(&script)
-        .status()
-        .with_context(|| format!("failed to run wallpaper command: {script}"))?;
-    if !status.success() {
-        bail!("wallpaper command failed: {script}");
-    }
+    crate::hyprpaper::apply_wallpaper(&shown)?;
+    remember_current(path)?;
     Ok(())
 }
 
@@ -65,7 +45,7 @@ pub fn dismiss_wallpaper(path: &Path, cfg: &Config) -> Result<()> {
 pub fn pick_random(cfg: &Config) -> Result<PathBuf> {
     let images = available_images(cfg);
     if images.is_empty() {
-        bail!("No wallpapers available. Add a folder or search terms, then run `cwps init`.");
+        bail!("No wallpapers available. Add a folder or search terms, then run `hyprwps init`.");
     }
     let index = (SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
@@ -196,49 +176,28 @@ pub fn show_info_dialog(path: &Path, cfg: &Config) -> Result<InfoAction> {
         .filter(|name| !name.trim().is_empty());
     let local_file = config::path_is_in_folder(path, cfg);
     let message = info_text(path, record.as_ref(), local_file)?;
-    let base_name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
     let dismiss_label = if local_file {
         "Hide wallpaper"
     } else {
         "Delete wallpaper"
     };
-    let mut actions = if local_file {
-        format!("{base_name}\n\nHide wallpaper: leave the file on disk and skip it in rotation.")
-    } else {
-        format!("{base_name}\n\nDelete wallpaper: remove it and never download it again.")
-    };
-    let mut buttons = vec![DialogButton {
-        id: "delete".to_owned(),
-        label: dismiss_label.to_owned(),
-        role: "destructive".to_owned(),
-    }];
+    let mut items = message
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(menu::note_item)
+        .collect::<Vec<_>>();
+    items.push(menu::action_item("delete", dismiss_label));
     if let Some(name) = &photographer {
-        actions.push_str(&format!(
-            "\nBlock photographer: hide all work by {name}. Undo it from the tray menu or with `cwps unblock`."
-        ));
-        buttons.push(DialogButton {
-            id: "block".to_owned(),
-            label: "Block photographer".to_owned(),
-            role: "normal".to_owned(),
-        });
+        items.push(menu::note_item(format!(
+            "Block photographer hides all work by {name}. Undo it from the menu or with `hyprwps unblock`."
+        )));
+        items.push(menu::action_item("block", "Block photographer"));
     }
-    let request = DialogRequest {
-        title: "Wallpaper Info".to_owned(),
-        body: message.clone(),
-        close_label: "Close".to_owned(),
-        more_label: "More actions…".to_owned(),
-        actions_title: "Wallpaper Actions".to_owned(),
-        actions_body: actions,
-        cancel_label: "Cancel".to_owned(),
-        buttons,
-    };
-    let choice = match dialog::show(&request) {
+    items.push(menu::action_item("close", "Close"));
+    let choice = match menu::show("Wallpaper Info", items) {
         Ok(choice) => choice,
         Err(error) => {
-            eprintln!("Wallpaper dialog failed: {error}");
+            eprintln!("Wallpaper menu failed: {error}");
             announce("Wallpaper", &message)?;
             return Ok(InfoAction::None);
         }
@@ -254,21 +213,107 @@ pub fn show_info_dialog(path: &Path, cfg: &Config) -> Result<InfoAction> {
 
 pub fn show_terms(terms: &[String]) -> Result<()> {
     let message = terms_text(terms);
-    let request = DialogRequest {
-        title: "Search Terms & Blocked Photographers".to_owned(),
-        body: message.clone(),
-        close_label: "Close".to_owned(),
-        more_label: String::new(),
-        actions_title: String::new(),
-        actions_body: String::new(),
-        cancel_label: String::new(),
-        buttons: Vec::new(),
-    };
-    if let Err(error) = dialog::show(&request) {
-        eprintln!("Wallpaper dialog failed: {error}");
+    let mut items = message
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(menu::note_item)
+        .collect::<Vec<_>>();
+    items.push(menu::action_item("close", "Close"));
+    if let Err(error) = menu::show("Search Terms & Blocked Photographers", items) {
+        eprintln!("Wallpaper menu failed: {error}");
         announce("Search Terms & Blocked Photographers", &message)?;
     }
     Ok(())
+}
+
+pub fn control_menu_items() -> Result<Vec<menu::MenuItem>> {
+    let cfg = config::load()?;
+    let current = current_wallpaper()?;
+    let mut items = vec![menu::action_item("next", "Next wallpaper")];
+    if let Some(path) = &current {
+        let dismiss_label = if config::path_is_in_folder(path, &cfg) {
+            "Hide + Next"
+        } else {
+            "Delete + Next"
+        };
+        items.push(menu::action_item("dismiss", dismiss_label));
+        if let Some(name) = photographer_name(path) {
+            items.push(menu::action_item(
+                "block",
+                format!("Block photographer “{name}” + Next"),
+            ));
+        }
+        match info_text(
+            path,
+            db::find_by_path(path).ok().flatten().as_ref(),
+            config::path_is_in_folder(path, &cfg),
+        ) {
+            Ok(message) => {
+                let lines = message
+                    .lines()
+                    .filter(|line| !line.is_empty())
+                    .map(menu::note_item)
+                    .collect();
+                items.push(menu::group_item("Info", lines));
+            }
+            Err(error) => items.push(menu::note_item(format!("Info unavailable: {error}"))),
+        }
+    } else {
+        items.push(menu::note_item("No current wallpaper"));
+    }
+    let term_items = if cfg.terms.is_empty() {
+        vec![menu::note_item("(none)")]
+    } else {
+        cfg.terms.iter().cloned().map(menu::note_item).collect()
+    };
+    items.push(menu::group_item("Search terms", term_items));
+    let blocked = db::blocked_photographers().unwrap_or_default();
+    let blocked_items = if blocked.is_empty() {
+        vec![menu::note_item("(none)")]
+    } else {
+        blocked
+            .into_iter()
+            .map(|name| menu::action_item(&format!("unblock:{name}"), format!("Unblock “{name}”")))
+            .collect()
+    };
+    items.push(menu::group_item("Blocked photographers", blocked_items));
+    items.push(menu::action_item("close", "Close"));
+    Ok(items)
+}
+
+pub fn photographer_name(path: &Path) -> Option<String> {
+    db::find_by_path(path)
+        .ok()
+        .flatten()
+        .and_then(|record| record.photographer)
+        .filter(|name| !name.trim().is_empty())
+}
+
+pub fn current_wallpaper() -> Result<Option<PathBuf>> {
+    let file = current_file()?;
+    match std::fs::read_to_string(&file) {
+        Ok(text) => {
+            let stored = text.trim();
+            if stored.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(PathBuf::from(stored)))
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).context("failed to read the current wallpaper"),
+    }
+}
+
+fn remember_current(path: &Path) -> Result<()> {
+    let file = current_file()?;
+    std::fs::write(&file, format!("{}\n", path.display()))
+        .with_context(|| format!("failed to record {}", file.display()))
+}
+
+fn current_file() -> Result<PathBuf> {
+    let parent = dirs::state_dir().context("could not resolve $HOME/.local/state")?;
+    Ok(crate::paths::app_dir(&parent)?.join("current.txt"))
 }
 
 fn terms_text(terms: &[String]) -> String {
@@ -285,13 +330,13 @@ fn terms_text(terms: &[String]) -> String {
     }
     lines.extend(blocked.iter().map(|name| format!("  {name}")));
     lines.push(String::new());
-    lines.push("Unblock from the tray menu or with `cwps unblock <name>`.".to_owned());
+    lines.push("Unblock from the menu or with `hyprwps unblock <name>`.".to_owned());
     lines.join("\n")
 }
 
 fn announce(title: &str, message: &str) -> Result<()> {
     match Command::new("notify-send")
-        .args(["--app-name=cwps", title, message])
+        .args(["--app-name=hyprwps", title, message])
         .status()
     {
         Ok(status) if status.success() => Ok(()),
@@ -400,27 +445,4 @@ fn file_time(path: &Path) -> Result<String> {
         .or_else(|_| metadata.modified())
         .unwrap_or(SystemTime::UNIX_EPOCH);
     Ok(humantime::format_rfc3339_seconds(time).to_string())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn command_template_quotes_the_path() {
-        let path = Path::new("/tmp/a b.jpg");
-        assert_eq!(
-            expand_wallpaper_command("caelestia wallpaper --file {path}", path),
-            "caelestia wallpaper --file '/tmp/a b.jpg'"
-        );
-        assert_eq!(
-            expand_wallpaper_command("caelestia wallpaper --file", path),
-            "caelestia wallpaper --file '/tmp/a b.jpg'"
-        );
-        let quoted = Path::new("/tmp/a'b.jpg");
-        assert_eq!(
-            expand_wallpaper_command("tool {path}", quoted),
-            "tool '/tmp/a'\\''b.jpg'"
-        );
-    }
 }
